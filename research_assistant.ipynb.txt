@@ -1,0 +1,88 @@
+import requests
+import pandas as pd
+
+# -------- USER INPUT --------
+query = input("Enter research field: ")
+
+# =============================
+# OPENALEX SEARCH (PAPERS)
+# =============================
+
+openalex_url = f"https://api.openalex.org/works?search={query}&filter=cited_by_count:>10&per-page=50"
+
+oa_response = requests.get(openalex_url)
+oa_data = oa_response.json()
+
+papers = []
+
+for work in oa_data.get("results", []):
+    title = work.get("title", "")
+    year = work.get("publication_year", "")
+    citations = work.get("cited_by_count", "")
+    doi = work.get("doi", "")
+    
+    journal = ""
+    if work.get("primary_location") and work["primary_location"].get("source"):
+        journal = work["primary_location"]["source"].get("display_name", "")
+    
+    authors = ", ".join([a["author"]["display_name"] for a in work.get("authorships", [])])
+    
+    papers.append({
+        "Title": title,
+        "Year": year,
+        "Citations": citations,
+        "Journal": journal,
+        "Authors": authors,
+        "DOI": doi
+    })
+
+df_papers = pd.DataFrame(papers)
+
+# =============================
+# PATENT SEARCH (PATENTSVIEW)
+# =============================
+
+patent_url = "https://api.patentsview.org/patents/query"
+
+payload = {
+    "q": {
+        "_text_any": {
+            "patent_abstract": query
+        }
+    },
+    "f": [
+        "patent_title",
+        "patent_date",
+        "patent_number"
+    ],
+    "o": {
+        "per_page": 25
+    }
+}
+
+pat_response = requests.post(patent_url, json=payload)
+pat_data = pat_response.json()
+
+patents = []
+
+for pat in pat_data.get("patents", []):
+    patents.append({
+        "Patent Title": pat.get("patent_title", ""),
+        "Patent Date": pat.get("patent_date", ""),
+        "Patent Number": pat.get("patent_number", "")
+    })
+
+df_patents = pd.DataFrame(patents)
+
+# =============================
+# EXPORT TO EXCEL
+# =============================
+
+file_name = f"Research_Assistant_{query.replace(' ','_')}.xlsx"
+
+with pd.ExcelWriter(file_name) as writer:
+    df_papers.to_excel(writer, sheet_name="Papers", index=False)
+    df_patents.to_excel(writer, sheet_name="Patents", index=False)
+
+print("Excel file created:", file_name)
+df_papers.head()
